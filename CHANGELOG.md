@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.3
+
+- `classic`, `stack` and `diagonal`: on tall or narrow screens a long date or weather line scales down to fit instead of
+  running off the side. 800×480 and wider screens look the same as before.
+
 ## 2.6.2
 
 - The weather alert pill no longer covers the date or the weather. `footer` keeps it at the top, `header` shows it at

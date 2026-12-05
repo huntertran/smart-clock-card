@@ -1,4 +1,4 @@
-/* smart-clock-card v2.6.2 (Chrome 74 safe) — smart-display clock face for Home Assistant on small screens
+/* smart-clock-card v2.6.3 (Chrome 74 safe) — smart-display clock face for Home Assistant on small screens
  * (built on a Lenovo Smart Clock 2, 800x480). Clock + date + temperature over a live, canvas-drawn sky: real sun
  * position, moon phase, twinkling stars, drifting clouds, rain, lightning, snow and fog. Each text block turns dark
  * on a bright sky and light on a dark one. Swipe right for a camera, left for the weather page.
@@ -613,18 +613,28 @@
       this._measure();
     }
 
-    // header and footer put the date and the weather on one row, sized by screen height: on screens
-    // narrower than 5:3 they would run into each other, so scale both down from their pinned edges
+    // the date and the weather are sized by screen height, so on screens narrower than 5:3 they can
+    // run off the sides (or, in header and footer, into each other): scale them down from where they're pinned
     _fitEdges(W, H) {
       const e = this._els, L = this._config.layout;
       e.date.style.transform = e.wx.style.transform = "";
-      if (L !== "header" && L !== "footer") return;
-      const need = e.date.offsetWidth + e.wx.offsetWidth, room = W - H * 0.165; // edge margins + gap
-      if (!need || need <= room) return;
-      const k = Math.max(0.3, room / need);
-      e.date.style.transformOrigin = "left center";
-      e.wx.style.transformOrigin = "right center";
-      e.date.style.transform = e.wx.style.transform = `scale(${k.toFixed(3)})`;
+      const fit = (el, need, room, origin, pre) => {
+        if (!need || need <= room) return;
+        el.style.transformOrigin = origin;
+        el.style.transform = `${pre || ""}scale(${Math.max(0.3, room / need).toFixed(3)})`;
+      };
+      if (L === "header" || L === "footer") { // one row: edge margins + gap
+        const need = e.date.offsetWidth + e.wx.offsetWidth, room = W - H * 0.165;
+        fit(e.date, need, room, "left center");
+        fit(e.wx, need, room, "right center");
+      } else if (L === "diagonal") { // pinned to opposite edges
+        fit(e.date, e.date.offsetWidth, W - H * 0.105, "left center");
+        fit(e.wx, e.wx.offsetWidth, W - H * 0.1, "right center");
+      } else { // centred: classic flows, stack is centred with translateX(-50%)
+        const pre = L === "stack" ? "translateX(-50%) " : "";
+        fit(e.date, e.date.offsetWidth, W - H * 0.11, "center center", pre);
+        fit(e.wx, e.wx.offsetWidth, W - H * 0.11, "center center", pre);
+      }
     }
 
     // where each text block sits, in sampler pixels; read only when layout or text changes
