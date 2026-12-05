@@ -1109,12 +1109,12 @@
   const num = (min, max, step, unit) => ({ number: { min, max, step, mode: "slider", unit_of_measurement: unit } });
   const box = (min, max, step, unit) => ({ number: { min, max, step, mode: "box", unit_of_measurement: unit } });
   const pick = (opts) => ({ select: { mode: "dropdown", options: opts.map((o) => ({ value: o[0], label: o[1] })) } });
-  const section = (name, icon, schema) => ({ type: "expandable", name, title: name, icon, flatten: true, schema });
+  const section = (name, title, icon, schema) => ({ type: "expandable", name, title, icon, flatten: true, schema });
   const EDITOR_SCHEMA = [
     { name: "weather", required: true, selector: { entity: { domain: "weather" } } },
     { name: "forecast", selector: { entity: { domain: "weather" } } },
     { name: "camera", selector: { entity: { domain: "camera" } } },
-    section("appearance", "mdi:palette-outline", [
+    section("appearance", "Appearance", "mdi:palette-outline", [
       { name: "layout", selector: pick([["classic", "Classic (stacked)"], ["header", "Header"], ["footer", "Footer"], ["stack", "Stack"], ["diagonal", "Diagonal"]]) },
       { type: "grid", name: "", flatten: true, schema: [
         { name: "time_format", selector: pick([["auto", "Home Assistant setting"], ["12", "12-hour"], ["24", "24-hour"]]) },
@@ -1126,7 +1126,7 @@
       { name: "time_halo", selector: num(0, 1, 0.05) },
       { name: "time_halo_blur", selector: num(0, 10, 0.5, "vh") },
     ]),
-    section("station", "mdi:weather-partly-rainy", [
+    section("station", "Local weather station", "mdi:weather-partly-rainy", [
       { name: "temperature", selector: sensor },
       { name: "feels_like", selector: sensor },
       { name: "humidity", selector: sensor },
@@ -1141,7 +1141,7 @@
       ] },
       { name: "feels_like_icon", selector: { icon: {} } },
     ]),
-    section("camera_page", "mdi:cctv", [
+    section("camera_page", "Camera page", "mdi:cctv", [
       { name: "show_camera_on", selector: { entity: { domain: ["binary_sensor", "input_boolean", "switch"] } } },
       { name: "camera_timeout", selector: box(0, 3600, 1, "s") },
       { type: "grid", name: "", flatten: true, schema: [
@@ -1150,16 +1150,16 @@
       ] },
       { name: "camera_aspect", selector: box(0.5, 3, 0.01) },
     ]),
-    section("weather_page", "mdi:calendar-week", [
+    section("weather_page", "Weather page", "mdi:calendar-week", [
       { name: "forecast_days", selector: num(1, 10, 1) },
       { name: "forecast_timeout", selector: box(0, 3600, 1, "s") },
     ]),
-    section("weather_alerts", "mdi:alert-outline", [
+    section("weather_alerts", "Weather alerts", "mdi:alert-outline", [
       { name: "alerts", selector: pick([["off", "Off"], ["environment_canada", "Environment Canada"], ["entity", "Home Assistant entities"]]) },
       { name: "alert_entities", selector: { entity: { multiple: true } } },
       { name: "alerts_refresh", selector: box(60, 86400, 60, "s") },
     ]),
-    section("performance", "mdi:speedometer", [
+    section("performance", "Performance", "mdi:speedometer", [
       { name: "animations", selector: { boolean: {} } },
       { name: "fps", selector: num(5, 60, 1) },
       { name: "render_scale", selector: num(0.5, 2, 0.25) },
