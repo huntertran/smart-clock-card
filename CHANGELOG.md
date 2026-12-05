@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.2
+
+- The weather alert pill no longer covers the date or the weather. `footer` keeps it at the top, `header` shows it at
+  the bottom, and `classic`, `stack` and `diagonal` move down while an alert is showing, with a slightly smaller time.
+- `header` and `footer`: the date and weather row can shrink further on tall screens, so the two still don't touch.
+
 ## 2.6.1
 
 - `header` and `footer` layouts: on screens narrower than 5:3 the date and the weather scale down so they no longer

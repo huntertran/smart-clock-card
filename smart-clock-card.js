@@ -1,4 +1,4 @@
-/* smart-clock-card v2.6.1 (Chrome 74 safe) — smart-display clock face for Home Assistant on small screens
+/* smart-clock-card v2.6.2 (Chrome 74 safe) — smart-display clock face for Home Assistant on small screens
  * (built on a Lenovo Smart Clock 2, 800x480). Clock + date + temperature over a live, canvas-drawn sky: real sun
  * position, moon phase, twinkling stars, drifting clouds, rain, lightning, snow and fog. Each text block turns dark
  * on a bright sky and light on a dark one. Swipe right for a camera, left for the weather page.
@@ -423,6 +423,12 @@
   .l-stack .date { bottom:6vh; left:50%; transform:translateX(-50%); }
   .l-diagonal .wx { top:4vh; right:5vh; }
   .l-diagonal .date { bottom:5vh; left:5.5vh; }
+  /* an alert pill takes the top edge: footer leaves it free, header moves the pill to the bottom,
+     and the other layouts move down a band (the time shrinks to fit, see _fitTime) */
+  .face.l-header ~ .alert { top:auto; bottom:4vh; }
+  .face.al.l-classic, .face.al.l-stack, .face.al.l-diagonal { padding-top:9vh; }
+  .face.al.l-stack .wx { top:12.5vh; }
+  .face.al.l-diagonal .wx { top:13vh; }
 
   /* ---- camera ---- */
   .campane { background:#000; display:flex; align-items:center; justify-content:center; }
@@ -598,8 +604,10 @@
       if (!this._root || !this._els) return;
       const W = this._root.clientWidth, H = this._root.clientHeight;
       if (!W || !H) return;
-      const classic = this._config.layout === "classic";
-      const hs = Number(this._config.time_scale) || (classic ? 0.55 : 0.62), ws = classic ? 0.36 : 0.37;
+      const L = this._config.layout, classic = L === "classic";
+      let hs = Number(this._config.time_scale) || (classic ? 0.55 : 0.62);
+      const ws = classic ? 0.36 : 0.37;
+      if (L !== "header" && L !== "footer" && this._face.classList.contains("al")) hs -= 0.1; // room for the alert band
       this._els.time.style.fontSize = `${Math.round(Math.min(H * hs, W * ws))}px`;
       this._fitEdges(W, H);
       this._measure();
@@ -613,7 +621,7 @@
       if (L !== "header" && L !== "footer") return;
       const need = e.date.offsetWidth + e.wx.offsetWidth, room = W - H * 0.165; // edge margins + gap
       if (!need || need <= room) return;
-      const k = Math.max(0.5, room / need);
+      const k = Math.max(0.3, room / need);
       e.date.style.transformOrigin = "left center";
       e.wx.style.transformOrigin = "right center";
       e.date.style.transform = e.wx.style.transform = `scale(${k.toFixed(3)})`;
@@ -847,10 +855,16 @@
       const key = a ? [a.text, a.col, a.icon, list.length].join("|") : "";
       if (key === this._alertKey) return;
       this._alertKey = key;
-      if (!a) { el.className = "alert"; el.innerHTML = ""; return; }
-      el.className = "alert on c-" + a.col;
-      el.innerHTML = `<ha-icon icon="${a.icon}"></ha-icon><span></span>` + (list.length > 1 ? `<b>+${list.length - 1}</b>` : "");
-      el.querySelector("span").textContent = a.text;
+      if (!a) { el.className = "alert"; el.innerHTML = ""; }
+      else {
+        el.className = "alert on c-" + a.col;
+        el.innerHTML = `<ha-icon icon="${a.icon}"></ha-icon><span></span>` + (list.length > 1 ? `<b>+${list.length - 1}</b>` : "");
+        el.querySelector("span").textContent = a.text;
+      }
+      if (this._face.classList.contains("al") !== !!a) {
+        this._face.classList.toggle("al", !!a);
+        this._fitTime();
+      }
     }
 
     // weather page strip: same temperature, feels-like and condition as the clock, plus station metrics
