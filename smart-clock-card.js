@@ -1,4 +1,4 @@
-/* smart-clock-card v2.6.0 (Chrome 74 safe) — smart-display clock face for Home Assistant on small screens
+/* smart-clock-card v2.6.1 (Chrome 74 safe) — smart-display clock face for Home Assistant on small screens
  * (built on a Lenovo Smart Clock 2, 800x480). Clock + date + temperature over a live, canvas-drawn sky: real sun
  * position, moon phase, twinkling stars, drifting clouds, rain, lightning, snow and fog. Each text block turns dark
  * on a bright sky and light on a dark one. Swipe right for a camera, left for the weather page.
@@ -601,7 +601,22 @@
       const classic = this._config.layout === "classic";
       const hs = Number(this._config.time_scale) || (classic ? 0.55 : 0.62), ws = classic ? 0.36 : 0.37;
       this._els.time.style.fontSize = `${Math.round(Math.min(H * hs, W * ws))}px`;
+      this._fitEdges(W, H);
       this._measure();
+    }
+
+    // header and footer put the date and the weather on one row, sized by screen height: on screens
+    // narrower than 5:3 they would run into each other, so scale both down from their pinned edges
+    _fitEdges(W, H) {
+      const e = this._els, L = this._config.layout;
+      e.date.style.transform = e.wx.style.transform = "";
+      if (L !== "header" && L !== "footer") return;
+      const need = e.date.offsetWidth + e.wx.offsetWidth, room = W - H * 0.165; // edge margins + gap
+      if (!need || need <= room) return;
+      const k = Math.max(0.5, room / need);
+      e.date.style.transformOrigin = "left center";
+      e.wx.style.transformOrigin = "right center";
+      e.date.style.transform = e.wx.style.transform = `scale(${k.toFixed(3)})`;
     }
 
     // where each text block sits, in sampler pixels; read only when layout or text changes
@@ -726,7 +741,7 @@
         this._els.temp.textContent = temp;
         this._els.feelsVal.textContent = feels;
         this._els.feels.classList.toggle("off", !feels);
-        this._measure();
+        this._fitTime();
       }
       this._drawNow(w, icon, label, temp, feels);
       this._drawAlert();

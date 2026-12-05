@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.1
+
+- `header` and `footer` layouts: on screens narrower than 5:3 the date and the weather scale down so they no longer
+  run into each other. 800×480 and wider screens look the same as before.
+
 ## 2.6.0
 
 - Visual editor for every option.
