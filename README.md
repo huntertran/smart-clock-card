@@ -1,8 +1,8 @@
 # Smart Clock Card
 
 A clock face for Home Assistant dashboards on small smart displays: big time and date over a live, canvas-drawn sky
-with the real sun position, moon phase, stars, drifting clouds, rain, snow, fog and lightning. Text switches between
-light and dark as the sky changes, with a soft halo so the time reads from across the room.
+with the real sun and moon positions, moon phase, stars, drifting clouds, rain, snow, fog and lightning. Text
+switches between light and dark as the sky changes, with a soft halo so the time reads from across the room.
 
 Built on a Lenovo Smart Clock 2 (800×480, Chrome 74 WebView) and works on any dashboard: wall tablets, old phones,
 desktop browsers.

@@ -1,7 +1,7 @@
-/* smart-clock-card v2.6.3 (Chrome 74 safe) — smart-display clock face for Home Assistant on small screens
+/* smart-clock-card v2.7.0 (Chrome 74 safe) — smart-display clock face for Home Assistant on small screens
  * (built on a Lenovo Smart Clock 2, 800x480). Clock + date + temperature over a live, canvas-drawn sky: real sun
- * position, moon phase, twinkling stars, drifting clouds, rain, lightning, snow and fog. Each text block turns dark
- * on a bright sky and light on a dark one. Swipe right for a camera, left for the weather page.
+ * and moon positions, moon phase, twinkling stars, drifting clouds, rain, lightning, snow and fog. Each text block
+ * turns dark on a bright sky and light on a dark one. Swipe right for a camera, left for the weather page.
  * https://github.com/huntertran/smart-clock-card
  *
  * All options can be set in the card's visual editor. YAML:
@@ -96,6 +96,10 @@
   const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   const css = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a == null ? 1 : a})`;
+  // DOM writes only on change: HA sends hass for every state change in the house, and an unchanged write still
+  // costs a relayout and repaint (worst mid-swipe on a slow screen)
+  const setText = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+  const setAttr = (el, k, v) => { if (el.getAttribute(k) !== v) el.setAttribute(k, v); };
 
   // sky colours (top, middle, horizon) by sun elevation
   const SKY = [[-90, "#020309", "#04070f", "#070c1a"], [-18, "#020309", "#060a17", "#0b1328"], [-11, "#070b1f", "#131a3d", "#2a2c58"],
@@ -119,41 +123,105 @@
     c.drawImage(st.cv, 0, 0);
   }
 
-  // NOAA-style solar position; ms = epoch milliseconds
-  function solar(ms, lat, lon) {
-    const r = Math.PI / 180, d = ms / 864e5 + 2440587.5 - 2451545, g = (357.529 + 0.98560028 * d) % 360, q = (280.459 + 0.98564736 * d) % 360;
-    const L = (q + 1.915 * Math.sin(g * r) + 0.02 * Math.sin(2 * g * r)) % 360, ob = 23.439 - 3.6e-7 * d;
-    const RA = Math.atan2(Math.cos(ob * r) * Math.sin(L * r), Math.cos(L * r)) / r, dec = Math.asin(Math.sin(ob * r) * Math.sin(L * r));
-    const GMST = ((18.697374558 + 24.06570982441908 * d) % 24 + 24) % 24, H = ((GMST * 15 + lon - RA) % 360 + 540) % 360 - 180, la = lat * r, h = H * r;
+  // ---- astronomy. d = days since J2000.0, RA in degrees, declination in radians ----
+  const R = Math.PI / 180, j2k = (ms) => ms / 864e5 + 2440587.5 - 2451545;
+  // equatorial -> local elevation / azimuth in degrees (azimuth from north through east)
+  function horizon(d, lat, lon, RA, dec) {
+    const GMST = ((18.697374558 + 24.06570982441908 * d) % 24 + 24) % 24, H = ((GMST * 15 + lon - RA) % 360 + 540) % 360 - 180, la = lat * R, h = H * R;
     const el = Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(h));
     const az = Math.atan2(-Math.sin(h), Math.tan(dec) * Math.cos(la) - Math.sin(la) * Math.cos(h));
-    return { el: el / r, az: (az / r + 360) % 360 };
+    return { el: el / R, az: (az / R + 360) % 360 };
   }
-  const moonPhase = () => ((Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5 % 29.530588) / 29.530588;
+  // NOAA-style sun: ecliptic longitude L (degrees), RA, declination
+  function sunEq(d) {
+    const g = (357.529 + 0.98560028 * d) % 360, q = (280.459 + 0.98564736 * d) % 360;
+    const L = (q + 1.915 * Math.sin(g * R) + 0.02 * Math.sin(2 * g * R)) % 360, ob = 23.439 - 3.6e-7 * d;
+    return { L, RA: Math.atan2(Math.cos(ob * R) * Math.sin(L * R), Math.cos(L * R)) / R, dec: Math.asin(Math.sin(ob * R) * Math.sin(L * R)) };
+  }
+  // moon from the main terms of Meeus ch. 47 (good to about 0.1°): RA, declination, distance in km,
+  // and phase P from the sun-moon elongation (0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter)
+  function moonEq(d) {
+    const T = d / 36525, s = (x) => Math.sin(x * R), co = (x) => Math.cos(x * R);
+    const L = 218.3164477 + 481267.88123421 * T, D = 297.8501921 + 445267.1114034 * T, M = 357.5291092 + 35999.0502909 * T;
+    const Mm = 134.9633964 + 477198.8675055 * T, F = 93.272095 + 483202.0175233 * T;
+    const lam = L + 6.288774 * s(Mm) + 1.274027 * s(2 * D - Mm) + 0.658314 * s(2 * D) + 0.213618 * s(2 * Mm) - 0.185116 * s(M) - 0.114332 * s(2 * F)
+      + 0.058793 * s(2 * D - 2 * Mm) + 0.057066 * s(2 * D - M - Mm) + 0.053322 * s(2 * D + Mm) + 0.045758 * s(2 * D - M) - 0.040923 * s(M - Mm)
+      - 0.03472 * s(D) - 0.030383 * s(M + Mm);
+    const bet = 5.128122 * s(F) + 0.280602 * s(Mm + F) + 0.277693 * s(Mm - F) + 0.173237 * s(2 * D - F) + 0.055413 * s(2 * D - F + Mm) + 0.046271 * s(2 * D - F - Mm);
+    const dist = 385000.56 - 20905.355 * co(Mm) - 3699.111 * co(2 * D - Mm) - 2955.968 * co(2 * D) - 569.925 * co(2 * Mm);
+    const ob = (23.439 - 3.6e-7 * d) * R, l = lam * R, b = bet * R;
+    return {
+      RA: Math.atan2(Math.sin(l) * Math.cos(ob) - Math.tan(b) * Math.sin(ob), Math.cos(l)) / R,
+      dec: Math.asin(Math.sin(b) * Math.cos(ob) + Math.cos(b) * Math.sin(ob) * Math.sin(l)),
+      dist, P: (((lam - sunEq(d).L) % 360) + 360) % 360 / 360,
+    };
+  }
+  // ms = epoch milliseconds
+  function solar(ms, lat, lon) { const d = j2k(ms), s = sunEq(d); return horizon(d, lat, lon, s.RA, s.dec); }
+  function lunar(ms, lat, lon) {
+    const d = j2k(ms), m = moonEq(d), p = horizon(d, lat, lon, m.RA, m.dec);
+    p.el -= Math.asin(6378.14 / m.dist) / R * Math.cos(p.el * R); // parallax: seen from the ground, the moon sits up to 1° lower
+    p.P = m.P; return p;
+  }
+  // canvas angle (0 = right, PI/2 = down) from the moon toward the sun along the sky: the side the moon is lit on
+  function litSide(m, s) {
+    const da = (s.az - m.az) * R, e1 = m.el * R, e2 = s.el * R;
+    return Math.atan2(Math.sin(da) * Math.cos(e2), Math.cos(e1) * Math.sin(e2) - Math.sin(e1) * Math.cos(e2) * Math.cos(da)) - Math.PI / 2;
+  }
+  // sky -> screen: azimuth 105°-255° spans the width; horizon 86% down, and a body climbs fast at first so a
+  // winter noon sun clears the digits
+  const skyX = (W, az) => W * clamp(0.5 + (az - 180) / 150, -0.1, 1.1);
+  const skyY = (H, el) => H * (el >= 0 ? 0.86 - 0.74 * Math.sqrt(Math.min(el, 30) / 30) : 0.86 - Math.max(el, -10) * 0.02);
 
-  function drawSun(c, e, o) {
-    if (e.el < -4) return; o = o || {};
-    const a = clamp((e.el + 4) / 6, 0, 1) * (o.dim || 1), w = clamp(1 - e.el / 18, 0, 1), r = e.H * (o.size || 0.045), x = e.sx, y = e.sy, R = r * (o.glow || 9);
-    const g = c.createRadialGradient(x, y, 0, x, y, R);
-    g.addColorStop(0, `rgba(255,${240 - 70 * w | 0},${205 - 130 * w | 0},${0.6 * a})`);
-    g.addColorStop(0.22, `rgba(255,${215 - 80 * w | 0},${150 - 100 * w | 0},${0.2 * a})`);
-    g.addColorStop(1, "rgba(255,190,120,0)");
-    c.fillStyle = g; c.fillRect(x - R, y - R, 2 * R, 2 * R);
-    c.fillStyle = `rgba(255,${250 - 55 * w | 0},${236 - 120 * w | 0},${a})`; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+  // The sun and moon change slowly, so each is drawn once into a small canvas (sp, one per scene) and redrawn only
+  // when its look moves on: a frame then costs one drawImage instead of a large radial gradient.
+  function sprite(sp, size) {
+    if (!sp.cv) sp.cv = mk(size, size);
+    else if (sp.cv.width !== size || sp.cv.height !== size) { sp.cv.width = size; sp.cv.height = size; }
+    const g = sp.cv.getContext("2d"); g.clearRect(0, 0, size, size); return g;
   }
-  function drawMoon(c, e, a) {
-    a *= e.night; if (a <= 0.01) return;
-    const x = e.W * 0.82, y = e.H * 0.2, r = e.H * 0.055, P = moonPhase();
-    c.save(); c.globalAlpha = a;
-    const g = c.createRadialGradient(x, y, r * 0.6, x, y, r * 4.5);
-    g.addColorStop(0, "rgba(210,222,255,.22)"); g.addColorStop(1, "rgba(210,222,255,0)");
-    c.fillStyle = g; c.fillRect(x - r * 5, y - r * 5, r * 10, r * 10);
-    c.fillStyle = "rgba(70,80,105,.45)"; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
-    const wax = P < 0.5, k = Math.cos(P * 2 * Math.PI), thr = (wax && k > 0) || (!wax && k < 0);
-    c.fillStyle = "#f3efe2"; c.beginPath(); c.arc(x, y, r, -Math.PI / 2, Math.PI / 2, !wax);
-    if (thr) c.ellipse(x, y, Math.abs(k) * r, r, 0, Math.PI / 2, -Math.PI / 2, true);
-    else c.ellipse(x, y, Math.abs(k) * r, r, 0, Math.PI / 2, 1.5 * Math.PI, false);
-    c.fill(); c.restore();
+  // o: dim, glow, size
+  const SUN = {}, SUN_CLOUDS = { dim: 0.7 }, SUN_FOG = { glow: 3, dim: 0.5 };
+  function drawSun(c, e, o, sp) {
+    if (e.el < -4) return;
+    const a = clamp((e.el + 4) / 6, 0, 1) * (o.dim || 1), r = e.H * (o.size || 0.045), R = Math.ceil(r * (o.glow || 9));
+    const q = Math.round(clamp(1 - e.el / 18, 0, 1) * 48); // redness: 0 high .. 48 on the horizon
+    if (a <= 0.005) return;
+    if (sp.H !== e.H || sp.q !== q) {
+      sp.H = e.H; sp.q = q; const w = q / 48, g = sprite(sp, 2 * R), gr = g.createRadialGradient(R, R, 0, R, R, R);
+      gr.addColorStop(0, `rgba(255,${240 - 70 * w | 0},${205 - 130 * w | 0},0.6)`);
+      gr.addColorStop(0.22, `rgba(255,${215 - 80 * w | 0},${150 - 100 * w | 0},0.2)`);
+      gr.addColorStop(1, "rgba(255,190,120,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, 2 * R, 2 * R);
+      g.fillStyle = `rgb(255,${250 - 55 * w | 0},${236 - 120 * w | 0})`; g.beginPath(); g.arc(R, R, r, 0, 7); g.fill();
+    }
+    c.globalAlpha = a; c.drawImage(sp.cv, e.sx - R, e.sy - R); c.globalAlpha = 1;
+  }
+  // e.moon: x, y, a (horizon fade), P (phase), rot (lit side). By day only the lit part shows, paler, and not
+  // while the moon is close to the sun.
+  function drawMoon(c, e, a, sp) {
+    const m = e.moon, n = e.night, el = Math.min(m.P, 1 - m.P) * 2; // el: 0 new .. 1 full
+    a *= m.a * sstep(0.04, 0.12, el) * (n + (1 - n) * 0.8 * sstep(0.1, 0.25, el)); if (a <= 0.01) return;
+    const r = e.H * 0.055, q = Math.round(n * 32), h = q ? Math.ceil(r * 5) : Math.ceil(r) + 1; // h: half the sprite
+    if (m.x + h < 0 || m.x - h > e.W) return;
+    const p = Math.round(m.P * 720), o = Math.round(m.rot * 90);
+    if (sp.H !== e.H || sp.p !== p || sp.o !== o || sp.q !== q) {
+      sp.H = e.H; sp.p = p; sp.o = o; sp.q = q;
+      const g = sprite(sp, 2 * h), k = Math.cos(m.P * 2 * Math.PI), nn = q / 32;
+      g.translate(h, h); g.rotate(m.rot);
+      if (q) {
+        const gr = g.createRadialGradient(0, 0, r * 0.6, 0, 0, r * 4.5);
+        gr.addColorStop(0, `rgba(210,222,255,${0.22 * nn})`); gr.addColorStop(1, "rgba(210,222,255,0)");
+        g.fillStyle = gr; g.fillRect(-r * 5, -r * 5, r * 10, r * 10);
+        g.fillStyle = `rgba(70,80,105,${0.45 * nn})`; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+      }
+      // lit half on the right (rotated toward the sun), closed by the terminator: a crescent bulges right, gibbous left
+      g.fillStyle = css(mixc([238, 243, 250], [243, 239, 226], nn)); g.beginPath(); g.arc(0, 0, r, -Math.PI / 2, Math.PI / 2);
+      if (k > 0) g.ellipse(0, 0, k * r, r, 0, Math.PI / 2, -Math.PI / 2, true);
+      else g.ellipse(0, 0, -k * r, r, 0, Math.PI / 2, 1.5 * Math.PI, false);
+      g.fill(); g.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    c.globalAlpha = a; c.drawImage(sp.cv, m.x - h, m.y - h); c.globalAlpha = 1;
   }
 
   // tileable (in x) value noise, baked once into a texture
@@ -194,10 +262,18 @@
   // ---- layers ----
   function Stars(n, seed) {
     const r = rng(seed), S = [];
-    for (let i = 0; i < n; i++) { const t = r(); S.push([r(), r() * 0.8, r() < 0.1 ? 1.7 : r() < 0.35 ? 1.1 : 0.7, 0.35 + 0.65 * r(), r() * 6.3, 0.6 + r() * 1.4, t < 0.15 ? [255, 214, 180] : t < 0.3 ? [190, 210, 255] : [255, 255, 255]]); }
+    for (let i = 0; i < n; i++) { const t = r(); S.push([r(), r() * 0.8, r() < 0.1 ? 1.7 : r() < 0.35 ? 1.1 : 0.7, 0.35 + 0.65 * r(), r() * 6.3, 0.6 + r() * 1.4, t < 0.15 ? "#ffd6b4" : t < 0.3 ? "#bed2ff" : "#ffffff"]); }
+    S.sort((x, y) => (x[6] < y[6] ? -1 : x[6] > y[6] ? 1 : 0)); // grouped by colour: three fillStyle changes a frame
     return (c, e, t, dim) => {
       const a = e.night * (dim || 1); if (a <= 0.01) return;
-      S.forEach((s) => { const tw = 0.55 + 0.45 * Math.sin(t * s[5] + s[4]); c.fillStyle = css(s[6], a * s[3] * tw); const z = Math.max(1, s[2] * e.H / 320); c.fillRect(s[0] * e.W - z / 2, s[1] * e.H - z / 2, z, z); });
+      let col = "";
+      for (let i = 0; i < S.length; i++) {
+        const s = S[i], z = Math.max(1, s[2] * e.H / 320);
+        if (s[6] !== col) { col = s[6]; c.fillStyle = col; }
+        c.globalAlpha = a * s[3] * (0.55 + 0.45 * Math.sin(t * s[5] + s[4]));
+        c.fillRect(s[0] * e.W - z / 2, s[1] * e.H - z / 2, z, z);
+      }
+      c.globalAlpha = 1;
     };
   }
   // o: cells, cover, soft, seed, stretch, h (height / width), y (top / H), speed, a, yfade, lit/shade (day), nlit/nshade (night)
@@ -260,17 +336,17 @@
     NoiseSky({ cells: 6, cover: cover * k, soft: 0.3, seed: 8, stretch: 1.4, h: 0.6, y: 0.12, speed: 0.014, a: 0.9, yfade: [0, 0.15, 0.8, 1] }),
   ];
   function makeScene(kind) {
-    const st = {};
+    const st = {}, sun = {}, moon = {};
     let sky = kind, f;
     if (kind === "clear") {
       const s = Stars(120, 3);
-      f = (c, e, t) => { drawSun(c, e); s(c, e, t); drawMoon(c, e, 1); };
+      f = (c, e, t) => { drawSun(c, e, SUN, sun); s(c, e, t); drawMoon(c, e, 1, moon); };
     } else if (kind === "partly") {
       const s = Stars(80, 3), d = DECK(0.4, 0.8);
-      f = (c, e, t) => { drawSun(c, e); s(c, e, t, 0.8); drawMoon(c, e, 0.9); d[0](c, e, t); d[1](c, e, t); };
+      f = (c, e, t) => { drawSun(c, e, SUN, sun); s(c, e, t, 0.8); drawMoon(c, e, 0.9, moon); d[0](c, e, t); d[1](c, e, t); };
     } else if (kind === "clouds") {
       const d = DECK(0.66, 0.85);
-      f = (c, e, t) => { drawSun(c, e, { dim: 0.7 }); d[0](c, e, t); d[1](c, e, t); };
+      f = (c, e, t) => { drawSun(c, e, SUN_CLOUDS, sun); d[0](c, e, t); d[1](c, e, t); };
     } else if (kind === "rain" || kind === "pouring") {
       sky = "rain";
       const n = NoiseSky({ cells: 4, cover: 0.8, soft: 0.4, seed: 12, h: 0.55, speed: 0.008, lit: "#a9b2c0", shade: "#56606f", yfade: [-1, 0, 0.7, 1] });
@@ -305,7 +381,7 @@
       sky = "fog";
       const a = NoiseSky({ cells: 3, cover: 0.62, soft: 0.55, seed: 51, stretch: 2.6, yfade: [0, 0.3, 0.85, 1], h: 0.5, y: 0.35, speed: 0.01, lit: "#f1f3f5", shade: "#c6ccd3", nlit: "#4a4f57", nshade: "#30343a", a: 0.75 });
       const b = NoiseSky({ cells: 4, cover: 0.6, soft: 0.55, seed: 53, stretch: 2.2, yfade: [0, 0.3, 0.85, 1], h: 0.45, y: 0.55, speed: -0.007, lit: "#eef0f2", shade: "#c2c8cf", nlit: "#454a52", nshade: "#2c3036", a: 0.8 });
-      f = (c, e, t) => { drawSun(c, e, { glow: 3, dim: 0.5 }); a(c, e, t); b(c, e, t); veil(c, e, e.day > 0.4 ? [225, 229, 234] : [60, 64, 72], 0.18); };
+      f = (c, e, t) => { drawSun(c, e, SUN_FOG, sun); a(c, e, t); b(c, e, t); veil(c, e, e.day > 0.4 ? [225, 229, 234] : [60, 64, 72], 0.18); };
     }
     return (c, e, t, dt) => { drawSky(c, st, e, sky); f(c, e, t, dt); };
   }
@@ -345,7 +421,9 @@
 
   /* ---- clock face ---- */
   canvas.sky { position:absolute; top:0; left:0; width:100%; height:100%; display:block; background:#0b1328; }
-  .face { position:absolute; top:0; right:0; bottom:0; left:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  /* own layer: sky frames don't repaint the text and its blurred halo */
+  .face { position:absolute; top:0; right:0; bottom:0; left:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    will-change:transform; }
   .face > div { color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.3); transition:color 1.2s, text-shadow 1.2s; }
   .face > div.dark { color:#141a24; text-shadow:0 1px 2px rgba(255,255,255,.25); }
   .face > div.time { text-shadow:var(--time-shadow, 0 1px 3px rgba(0,0,0,.3)); }
@@ -750,8 +828,8 @@
         label = cond;
         try { if (h.formatEntityState) label = h.formatEntityState(cond === w.state ? w : Object.assign({}, w, { state: cond })); } catch (e) { /* keep raw */ }
       }
-      this._els.icon.setAttribute("icon", icon);
-      this._els.cond.textContent = label;
+      setAttr(this._els.icon, "icon", icon);
+      setText(this._els.cond, label);
       this._setScene(scene);
       const temp = t === null || isNaN(t) ? "--°" : `${Math.round(t)}°`;
       const fl = this._num(this._config.feels_like), feels = fl === null ? "" : `${Math.round(fl)}°`;
@@ -881,13 +959,16 @@
     _drawNow(w, icon, label, temp, feels) {
       const x = this._wx, c = this._config, a = (w && w.attributes) || {};
       if (!x) return;
-      x.icon.setAttribute("icon", icon);
-      x.temp.textContent = temp;
-      x.feelsVal.textContent = feels;
-      x.feels.classList.toggle("off", !feels);
-      x.cond.textContent = label;
+      setAttr(x.icon, "icon", icon);
+      setText(x.temp, temp);
+      setText(x.feelsVal, feels);
+      if (x.feels.classList.contains("off") !== !feels) x.feels.classList.toggle("off", !feels);
+      setText(x.cond, label);
       const pick = (id, fb) => { const v = this._num(id); return v !== null ? v : typeof fb === "number" ? fb : null; };
-      const put = (el, v, txt) => { el.style.display = v === null ? "none" : ""; if (v !== null) el.lastChild.textContent = txt(v); };
+      const put = (el, v, txt) => {
+        const d = v === null ? "none" : ""; if (el.style.display !== d) el.style.display = d;
+        if (v !== null) setText(el.lastChild, txt(v));
+      };
       put(x.hum, pick(c.humidity, a.humidity), (v) => `${Math.round(v)}%`);
       put(x.wind, pick(c.wind_speed, a.wind_speed), (v) => `${Math.round(v)} ${this._unit(c.wind_speed, a.wind_speed_unit || "km/h")}`);
       put(x.rain, this._num(c.rain_today), (v) => `${Math.round(v * 10) / 10} ${this._unit(c.rain_today, "mm")}`);
@@ -926,10 +1007,11 @@
       if (!box || !this._config) return;
       const today = this._dkey(new Date()), n = Number(this._config.forecast_days) || 7;
       const days = (this._fc || []).filter((f) => f && String(f.datetime).slice(0, 10) >= today).slice(0, n);
-      if (!days.length) { box.innerHTML = `<div class="wnone">${this._fc ? "No forecast" : "Loading forecast…"}</div>`; return; }
+      const put = (html) => { if (html !== this._fcHtml) { this._fcHtml = html; box.innerHTML = html; } }; // unchanged: keep the DOM
+      if (!days.length) { put(`<div class="wnone">${this._fc ? "No forecast" : "Loading forecast…"}</div>`); return; }
       const lang = (this._hass && this._hass.locale && this._hass.locale.language) || navigator.language;
       const r = (v) => (typeof v === "number" ? `${Math.round(v)}°` : "");
-      box.innerHTML = days.map((f) => {
+      put(days.map((f) => {
         const k = String(f.datetime).slice(0, 10), m = COND[f.condition] || ["mdi:weather-cloudy"];
         let dn = "Today";
         if (k !== today) {
@@ -939,7 +1021,7 @@
           ? `<ha-icon icon="mdi:water-outline"></ha-icon>${Math.round(f.precipitation * 10) / 10} mm` : "";
         return `<div class="wd${k === today ? " today" : ""}"><div class="dn">${dn}</div><ha-icon icon="${m[0]}"></ha-icon>`
           + `<div class="hi">${r(f.temperature)}</div><div class="lo">${r(f.templow)}</div><div class="pp">${mm}</div></div>`;
-      }).join("");
+      }).join(""));
     }
 
     _setScene(kind) {
@@ -965,6 +1047,21 @@
       return p;
     }
 
+    // moon position and phase from HA's latitude/longitude, day or night; without them it sits top right at night
+    _moon() {
+      const now = Date.now();
+      if (this._moonAt && now - this._moonAt < 20000) return this._moonPos;
+      const c = this._hass && this._hass.config;
+      let m;
+      if (c && typeof c.latitude === "number" && typeof c.longitude === "number") {
+        m = lunar(now, c.latitude, c.longitude); m.rot = litSide(m, this._sun());
+      } else {
+        m = { P: moonEq(j2k(now)).P }; m.rot = m.P < 0.5 ? 0 : Math.PI;
+      }
+      this._moonAt = now; this._moonPos = m;
+      return m;
+    }
+
     _startLoop() {
       if (!this._root || !this._draw || this._raf || !this.isConnected) return;
       this._last = performance.now(); this._acc = 0; this._smpT = 0;
@@ -978,7 +1075,8 @@
       let dt = (now - this._last) / 1000; this._last = now;
       if (dt > 0.25) dt = 0.25;
       if (!force) {
-        if (this._page !== 0) return; // camera or weather page showing: skip the sky
+        // camera or weather page showing, or a swipe or slide under way: skip the sky (the slide gets the CPU)
+        if (this._page !== 0 || this._swiping || this._sliding) return;
         this._acc += dt;
         if (this._acc < 1 / ((Number(this._config.fps) || 30) + 1)) return;
         dt = this._acc; this._acc = 0;
@@ -987,11 +1085,12 @@
       const W = Math.round(cv.clientWidth * s), H = Math.round(cv.clientHeight * s);
       if (!W || !H) return;
       if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; this._measure(); }
-      const sun = this._sun();
+      const sun = this._sun(), moon = this._moon();
       const e = { W, H, el: sun.el, az: sun.az, day: clamp((sun.el + 5) / 9, 0, 1), night: clamp((-3 - sun.el) / 9, 0, 1) };
-      e.sx = W * clamp(0.5 + (sun.az - 180) / 150, -0.1, 1.1);
-      // horizon at 86% down; the sun climbs fast at first so a winter noon sun clears the digits
-      e.sy = H * (sun.el >= 0 ? 0.86 - 0.74 * Math.sqrt(Math.min(sun.el, 30) / 30) : 0.86 - Math.max(sun.el, -10) * 0.02);
+      e.sx = skyX(W, sun.az); e.sy = skyY(H, sun.el);
+      const mv = e.moon = this._mv || (this._mv = {}), fixed = moon.az == null; // fixed: no home location
+      mv.x = fixed ? W * 0.82 : skyX(W, moon.az); mv.y = fixed ? H * 0.2 : skyY(H, moon.el);
+      mv.a = fixed ? e.night : clamp((moon.el + 1) / 3, 0, 1); mv.P = moon.P; mv.rot = moon.rot;
       const c = this._ctx;
       c.globalAlpha = 1; c.globalCompositeOperation = "source-over";
       this._draw(c, e, now / 1000, force ? 0 : dt);
@@ -1026,30 +1125,37 @@
 
     /* ---- swipe & pages: track = [camera | clock | weather]; page 0 = clock, 1 = camera (swipe right), 2 = weather (swipe left) ---- */
     _bindSwipe() {
-      let sx = 0, sy = 0, dx = 0, active = false, horiz = null;
-      const W = () => this._root.clientWidth || 1;
-      const base = () => (this._page === 1 ? 0 : this._page === 2 ? -2 * W() : -W());
+      let sx = 0, sy = 0, dx = 0, w = 1, lo = 0, hi = 0, from = 0, active = false, horiz = null;
       const down = (e) => {
         if (!this._config.camera && !this._config.forecast) return;
         active = true; horiz = null; sx = e.clientX; sy = e.clientY; dx = 0;
-        this._track.classList.remove("anim");
+        // measure once per swipe, not on every move
+        w = this._root.clientWidth || 1; from = this._page === 1 ? 0 : this._page === 2 ? -2 * w : -w;
+        hi = this._config.camera ? 0 : -w; lo = this._config.forecast ? -2 * w : -w;
       };
       const move = (e) => {
         if (!active) return;
         dx = e.clientX - sx;
         const dy = e.clientY - sy;
-        if (horiz === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) horiz = Math.abs(dx) > Math.abs(dy);
+        if (horiz === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+          horiz = Math.abs(dx) > Math.abs(dy);
+          if (horiz) {
+            this._track.classList.remove("anim");
+            if (this._page !== 0) this._frame(performance.now(), true); // the clock is about to show: one fresh sky
+            this._swiping = true;
+          }
+        }
         if (!horiz) return;
-        const x = Math.min(this._config.camera ? 0 : -W(), Math.max(this._config.forecast ? -2 * W() : -W(), base() + dx));
-        this._track.style.transform = `translate3d(${x}px,0,0)`;
+        this._track.style.transform = `translate3d(${Math.min(hi, Math.max(lo, from + dx))}px,0,0)`;
       };
       const up = () => {
         if (!active) return;
-        active = false;
-        const th = Math.min(80, W() * 0.18);
+        active = false; this._swiping = false;
+        if (!horiz) { this._showPage(this._page, false); return; } // a tap: stay, and restart the page's timeout
+        const th = Math.min(80, w * 0.18);
         let page = this._page;
-        if (horiz && dx > th) page = page === 2 ? 0 : this._config.camera ? 1 : page;
-        else if (horiz && dx < -th) page = page === 1 ? 0 : this._config.forecast ? 2 : page;
+        if (dx > th) page = page === 2 ? 0 : this._config.camera ? 1 : page;
+        else if (dx < -th) page = page === 1 ? 0 : this._config.forecast ? 2 : page;
         this._showPage(page, true);
       };
       const r = this._root;
@@ -1065,20 +1171,28 @@
       r.addEventListener("pointercancel", fade);
     }
 
+    // animate: slide (.38 s). While it runs the sky stays still and the camera waits, so the slide gets the CPU.
     _showPage(page, animate) {
       if (!this._track) return;
+      const prev = this._page;
       this._page = page;
+      if (page === 0 && prev !== 0) this._frame(performance.now(), true); // the sky froze while away: refresh it first
       this._track.classList.toggle("anim", !!animate);
       this._track.style.transform = page === 1 ? "translate3d(0,0,0)" : page === 2 ? "translate3d(-66.6667%,0,0)" : "translate3d(-33.3333%,0,0)";
       clearTimeout(this._back);
       clearTimeout(this._drop);
+      clearTimeout(this._slideT);
+      this._sliding = !!animate;
+      this._slideT = setTimeout(() => {
+        this._sliding = false;
+        if (this._page === 1) this._openCam();
+      }, animate ? 420 : 0);
       if (page === 1) {
-        this._openCam();
         const s = Number(this._config.camera_timeout);
         if (s > 0) this._back = setTimeout(() => this._showPage(0, true), s * 1000);
       } else {
         if (page === 2) {
-          this._drawFc(); // re-date the columns (Today, drop past days)
+          this._drawFc(); // re-date the columns (Today, drop past days); no DOM change unless the days changed
           const s = Number(this._config.forecast_timeout);
           if (s > 0) this._back = setTimeout(() => this._showPage(0, true), s * 1000);
         }
@@ -1121,7 +1235,8 @@
     _closeCam() {
       if (this._page === 1) return;
       this._camCard = null;
-      if (this._campane) this._campane.innerHTML = `<div class="camhint">Camera</div>`;
+      const idle = `<div class="camhint">Camera</div>`;
+      if (this._campane && this._campane.innerHTML !== idle) this._campane.innerHTML = idle;
     }
 
     _sizeCam() {

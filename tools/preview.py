@@ -21,7 +21,7 @@ SCENES = [
     {"name": "Sunny noon", "at": "2026-12-05T11:45:00Z", "cond": "sunny", "temp": 4},
     {"name": "Cloudy afternoon", "at": "2026-12-05T13:30:00Z", "cond": "cloudy", "temp": 3},
     {"name": "Dusk", "at": "2026-12-05T16:00:00Z", "cond": "partlycloudy", "temp": 1},
-    {"name": "Night", "at": "2026-12-05T20:48:00Z", "cond": "clear-night", "temp": -2},
+    {"name": "Night", "at": "2026-12-05T05:30:00Z", "cond": "clear-night", "temp": -2},
 ]
 BASE = {"type": "custom:smart-clock-card", "weather": "weather.home", "fullscreen": "auto", "fps": 20}
 COLUMNS = [

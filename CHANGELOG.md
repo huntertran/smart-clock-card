@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.7.0
+
+- The moon moves across the sky at its real position for Home Assistant's home location, day or night, and sets
+  below the horizon like the sun. Its phase is worked out from the sun and moon positions, and the lit side faces
+  the sun, so the crescent tilts through the night. In daylight it shows faintly, and not while it is close to the
+  sun. It appears in clear and partly cloudy skies, as before.
+- Without a latitude and longitude in Home Assistant the moon stays at the top right at night, as before.
+- Lighter on slow devices: the sun and moon are drawn once into small images and reused until they change, and the
+  stars no longer create new colour strings every frame. A clear sky draws about 20–30% faster than in 2.6.3.
+- Smoother swipes between the clock, camera and weather pages: the sky stops animating while a finger is on the
+  screen and while the page slides, and the camera stream starts once the slide has finished.
+- Home Assistant updates that change nothing on screen no longer rewrite the weather page, and opening the weather
+  page reuses the forecast columns unless the days changed. The clock text sits on its own layer, so sky frames
+  don't repaint it.
+
 ## 2.6.3
 
 - `classic`, `stack` and `diagonal`: on tall or narrow screens a long date or weather line scales down to fit instead of

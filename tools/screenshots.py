@@ -32,7 +32,7 @@ ALERTS = {
 }
 SHOTS = [
     {"file": "clock-day", "at": "2026-12-05T11:45:00Z", "cond": "sunny", "temp": 4, "config": {"layout": "footer"}},
-    {"file": "clock-night", "at": "2026-12-05T20:48:00Z", "cond": "clear-night", "temp": -2,
+    {"file": "clock-night", "at": "2026-12-05T05:30:00Z", "cond": "clear-night", "temp": -2,
      "config": {"layout": "classic"}},
     {"file": "clock-snow", "at": "2026-12-05T14:10:00Z", "cond": "snowy", "temp": -1,
      "config": {"layout": "footer", "time_format": "24", "alerts": "entity",
