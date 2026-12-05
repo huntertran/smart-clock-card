@@ -14,7 +14,11 @@ desktop browsers.
 - **Weather alerts:** Environment Canada, or any Home Assistant alert entity (Meteoalarm, NWS and others).
 - **Visual editor:** every option is in the card editor; no YAML needed.
 
-<!-- Screenshots: add images/clock.png etc. before submitting to the default catalog. -->
+![Clock face on a sunny day, footer layout](https://raw.githubusercontent.com/huntertran/smart-clock-card/main/images/clock-day.png)
+
+| Night, classic layout | Snow with a weather alert | Weather page |
+|---|---|---|
+| ![Night sky with the moon](https://raw.githubusercontent.com/huntertran/smart-clock-card/main/images/clock-night.png) | ![Snowfall and a severe wind warning](https://raw.githubusercontent.com/huntertran/smart-clock-card/main/images/clock-snow.png) | ![Current conditions and 7-day forecast](https://raw.githubusercontent.com/huntertran/smart-clock-card/main/images/weather-page.png) |
 
 ## Install
 
@@ -157,6 +161,8 @@ The card is written for Chrome 74 and later, so it runs on older WebViews such a
 
 `python tools/preview.py` builds `tools/preview.html`: the card at 800×480 under four skies and several configs,
 with mocked Home Assistant data. Open it in a browser.
+
+`python tools/screenshots.py` renders the README screenshots into `images/` with headless Chrome or Edge.
 
 ## View Assist
 
